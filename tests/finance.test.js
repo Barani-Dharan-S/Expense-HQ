@@ -38,3 +38,39 @@ test("select all and deselect all preserve candidate fields and duplicate warnin
  assert.equal(setReviewSelection(selected,false).filter(x=>x.selected).length,0);
  assert.deepEqual(setReviewSelection([],true),[]);
 });
+
+import {needsRepair,repairProposal,mergeRepairs,recommendedCategory,invalidPayee} from "../src/gmail.js";
+test("HDFC towards VPA parenthesized name wins over customer service footer",()=>{
+ const body="Dear Customer,\n\nGreetings from HDFC Bank!\n\nRs.420.00 is debited from your account ending 0000 towards VPA *1234@pty (EXAMPLE MULTIPLEX) on 24-12-26.\n\nUPI transaction reference no.: 123456789012.\n\nIf you did not authorize this transaction, please report it immediately at:\na. When in India (Toll free): 1800 000 0000\nb. When abroad: 0000000000\nc. Or SMS 'BLOCK UPI' to 0000000000.\nWe're here to support you in every step of the way.";
+ const c=parseBankAlert(m("hdfc-format","UPI transaction alert",body));
+ assert.equal(c.payee,"EXAMPLE MULTIPLEX");assert.equal(c.category,"Entertainment");assert.equal(c.amountPaise,42000);assert.equal(c.date,"2026-12-24");assert.equal(c.reference,"123456789012");assert.equal(c.method,"UPI");assert.match(c.account,/0000$/);
+});
+test("HDFC VPA descriptor works with HTML formatting; unknown spending purpose stays uncategorized",()=>{
+ const msg=m("html-format","UPI transaction alert","");
+ msg.payload.mimeType="text/html";
+ msg.payload.body.data=Buffer.from("<p>Dear Customer</p><p>Rs.15.00 is debited from your account ending 0000 towards VPA ***0000@bank (SAMPLE PERSON) on 24-12-26.</p><p>If you did not authorize this transaction, please report it immediately at:</p><p>When in India (Toll free): 1800 000 0000</p>").toString("base64url");
+ const c=parseBankAlert(msg);assert.equal(c.payee,"SAMPLE PERSON");assert.equal(c.category,"Uncategorized");
+});
+test("footer without an identified recipient never becomes the payee",()=>{
+ const c=parseBankAlert(m("footer","UPI transaction alert","Rs.25.00 is debited from your account ending 0000 on 24-12-26. If you did not authorize this transaction, please report it immediately at: a. When in India (Toll free): 1800 000 0000. Or SMS BLOCK UPI to 0000000000."));
+ assert.equal(c.payee,"Unknown recipient — review");assert.equal(c.category,"Uncategorized");assert.equal(c.confidence,"Review");
+ assert.equal(invalidPayee(": a. When in India (Toll free): 1800 000 0000"),true);
+});
+test("existing incorrect Gmail merchant repair updates exact record without duplicate or monetary changes",()=>{
+ const c=parseBankAlert(m("r1","UPI transaction alert","Rs.25.00 is debited from your account ending 0000 towards VPA *0000@bank (EXAMPLE MULTIPLEX) on 24-12-26."));
+ const old={...normalizeData({rows:[c]}).rows[0],payee:": a. When in India (Toll free)",category:"Uncategorized",amountPaise:999,date:"2026-12-23",note:"My edited note",reference:"preserved",archived:false};
+ assert.equal(needsRepair(old),true);const proposed=repairProposal(c,old,[old]);assert.equal(proposed.payee,"EXAMPLE MULTIPLEX");assert.equal(proposed.category,"Entertainment");assert.equal(proposed.mismatch,true);assert.equal(proposed.selected,false);
+ const out=mergeRepairs([old],[proposed]);assert.equal(out.updated,1);assert.equal(out.rows.length,1);assert.equal(out.rows[0].id,old.id);assert.equal(out.rows[0].sourceId,old.sourceId);assert.equal(out.rows[0].amountPaise,999);assert.equal(out.rows[0].date,"2026-12-23");assert.equal(out.rows[0].note,"My edited note");assert.equal(out.rows[0].reference,"preserved");assert.equal(mergeRepairs(out.rows,[proposed]).updated,0);
+});
+test("preserve manually classified name and category, learn only a consistent previous category",()=>{
+ const c=parseBankAlert(m("r2","UPI transaction alert","Rs.25.00 is debited from your account ending 0000 towards VPA *0000@bank (SAMPLE STORE) on 24-12-26."));
+ const old={...normalizeData({rows:[c]}).rows[0],payee:"My renamed store",category:"Shopping"};assert.equal(needsRepair(old),false);assert.equal(repairProposal(c,old,[old]),null);
+ assert.equal(recommendedCategory("Sample Person",[{payee:"Sample Person",category:"People & Gifts",archived:false}]),"People & Gifts");
+ assert.equal(recommendedCategory("Sample Person",[{payee:"Sample Person",category:"People & Gifts",archived:false},{payee:"Sample Person",category:"Food & Dining",archived:false}]),"Uncategorized");
+});
+test("repair re-reads source IDs directly without mailbox listing and rejects a different mailbox",async()=>{
+ const urls=[];const fake=async url=>{const path=new URL(url).pathname;urls.push(path);if(path.endsWith("/profile"))return{ok:true,json:async()=>({emailAddress:"bank@example.com"})};return{ok:true,json:async()=>m("r1","UPI transaction alert","Rs.25.00 is debited from your account ending 0000 towards VPA *0000@bank (EXAMPLE MULTIPLEX) on 24-12-26.")}};
+ const r=await readExpenseEmails("mock",()=>{},fake,{repairSourceIds:["r1"],expectedAccount:"bank@example.com",useLimiter:false});
+ assert.equal(r.candidates[0].payee,"EXAMPLE MULTIPLEX");assert.equal(urls.length,2);assert.ok(urls[1].endsWith("/messages/r1"));assert.deepEqual(r.readIds,["r1"]);
+ await assert.rejects(()=>readExpenseEmails("mock",()=>{},fake,{repairSourceIds:["r1"],expectedAccount:"wrong@example.com",useLimiter:false}),/mailbox changed/);
+});

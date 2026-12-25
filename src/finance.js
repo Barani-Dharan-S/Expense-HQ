@@ -8,7 +8,21 @@ export function periodRange(period,anchor=today()){const d=new Date(anchor+"T12:
 export function dateLabel(d){if(!d)return"—";return new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Kolkata"})}
 export const money=p=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",minimumFractionDigits:2,maximumFractionDigits:2}).format(p/100);
 export function toPaise(value){const s=String(value??"").trim().replace(/,/g,"").replace(/^(?:₹|INR\s*|Rs\.?\s*)/i,"");if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;const [whole,part=""]=s.split(".");const p=Number(whole)*100+Number(part.padEnd(2,"0"));return Number.isSafeInteger(p)&&p>0?p:null}
-export function suggestCategory(payee){const p=String(payee).toLowerCase();if(/swiggy|zomato|restaurant|cafe|coffee|domino|pizza|burger|hotel food|canteen/.test(p))return"Food & Dining";if(/blinkit|zepto|bigbasket|dmart|grocery|supermarket/.test(p))return"Groceries";if(/uber|ola\b|rapido|metro|fuel|petrol|hpcl|iocl|irctc|parking/.test(p))return"Transport";if(/amazon|flipkart|myntra|ajio|decathlon|meesho|shop/.test(p))return"Shopping";if(/electric|bescom|airtel|jio\b|broadband|water bill|recharge|vi recharge/.test(p))return"Bills & Utilities";if(/netflix|spotify|prime video|cinema|bookmyshow/.test(p))return"Entertainment";if(/apollo|pharmacy|hospital|clinic|medical|medplus/.test(p))return"Health";if(/flight|airline|makemytrip|booking\.com/.test(p))return"Travel";if(/udemy|coursera|course|college/.test(p))return"Education";if(/gym|fitness|badminton|run registration/.test(p))return"Fitness";return"Uncategorized"}
+export function suggestCategory(payee){
+ const p=String(payee).toLowerCase().replace(/[_-]+/g," ");
+ if(/blinkit|zepto|bigbasket|bbnow|instamart|dmart|d mart|grocery|grocer|supermarket|more retail|reliance fresh|vegetable|fruit shop|milk booth/.test(p))return"Groceries";
+ if(/swiggy|zomato|restaurant|cafe|coffee|domino|pizza|burger|hotel food|canteen|bakery|biryani|briyani|dhaba|tiffin|mess\b|food court|eatery|tea stall|juice|ice cream|kfc|mcdonald|subway|chaat|sweets/.test(p))return"Food & Dining";
+ if(/uber|ola\b|rapido|metro|fuel|petrol|hpcl|iocl|irctc|parking|nammametro|bmtc|fastag|toll plaza|auto rickshaw/.test(p))return"Transport";
+ if(/amazon|flipkart|myntra|ajio|decathlon|meesho|reliance digital|croma|fashion|garments|stationery|clothing|shop/.test(p))return"Shopping";
+ if(/electric|bescom|airtel|jio\b|broadband|water bill|recharge|vi recharge|gas bill|act fibernet|bsnl/.test(p))return"Bills & Utilities";
+ if(/netflix|spotify|prime video|cinema|multiplex|theatre|theater|bookmyshow|pvr|inox|cinepolis/.test(p))return"Entertainment";
+ if(/apollo|pharmacy|hospital|clinic|medical|medplus|diagnostic|doctor|dental/.test(p))return"Health";
+ if(/flight|airline|makemytrip|booking\.com|goibibo|redbus|indigo|air india/.test(p))return"Travel";
+ if(/udemy|coursera|course|college|tuition/.test(p))return"Education";
+ if(/gym|fitness|badminton|run registration|cultfit|cult fit/.test(p))return"Fitness";
+ // A person's name or opaque UPI ID does not tell us the spending purpose.
+ return"Uncategorized"
+}
 export function safeSource(v){try{const u=new URL(v);return u.protocol==="https:"&&u.hostname==="mail.google.com"?u.href:""}catch{return""}}
 const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"")&&!Number.isNaN(new Date(d+"T12:00:00Z").getTime());
 export function normalizeTxn(t){if(!t||!clean(t.id,200)||!validDate(t.date)||!Number.isSafeInteger(t.amountPaise)||t.amountPaise<=0||!TYPES.includes(t.type)||!clean(t.payee,160))throw Error("Invalid transaction");return {id:clean(t.id,200),date:t.date,payee:clean(t.payee,160),amountPaise:t.amountPaise,type:t.type,category:CATEGORIES.includes(t.category)?t.category:"Uncategorized",account:clean(t.account,60),method:clean(t.method,60),note:clean(t.note),reference:clean(t.reference,80),source:safeSource(t.source),sourceId:clean(t.sourceId,150),evidence:clean(t.evidence,60)||"Manual",archived:t.archived===true}}

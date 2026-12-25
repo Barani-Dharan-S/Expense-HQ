@@ -81,3 +81,6 @@ Gross spending = sum of Expense. Net spending = Gross spending − Refund within
 See [CLOUD-SETUP.md](CLOUD-SETUP.md) for the free, authenticated Firebase setup.
 Local-only operation remains available. An enabled cloud account synchronizes
 approved local dashboard data, not raw Gmail messages or access tokens.
+
+### Correct already imported HDFC UPI alerts
+If an imported merchant contains bank support text or an expense is uncategorized, use **Refresh Gmail → Repair imported transactions**. The repair reads only the exact linked source messages, in up to 50-message batches, using the same authorized mailbox. The HDFC "towards VPA (merchant name)" format is supported, and known merchant types or consistently assigned prior categories are suggested. Review the corrections, choose **Apply selected** or **Apply & Done**, and check **Saved to cloud**. The repair keeps transaction IDs, amount, date, type, note, reference and archive status unchanged, so it cannot duplicate expenses. If the email does not identify the purpose of a payment, the category stays Uncategorized until you choose it. Use a private JSON backup before a large repair.
