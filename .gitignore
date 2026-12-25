@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.env*
+*.local
+private-data*.json
+job-hunt-hq-private*.json
+*backup*.json
+.DS_Store
+
+# Never commit personal exports/imports or keys.
+*.csv
+*.json
+!package.json
+!package-lock.json
+*.pem
+*.key
+*.p12
+firebase-debug.log

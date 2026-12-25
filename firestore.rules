@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // REPLACE THIS PLACEHOLDER before publishing the rules in the Firebase console.
+    // Never use test mode or a broad allow read/write rule.
+    function isOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'REPLACE_WITH_YOUR_GOOGLE_EMAIL';
+    }
+    function validSnapshot(app) {
+      return app in ['expense-hq', 'job-hunt-hq']
+        && request.resource.data.keys().hasOnly(['revision', 'payload', 'updatedAt'])
+        && request.resource.data.revision is int
+        && request.resource.data.revision > 0
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 850000
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /owners/{uid}/dashboards/{app} {
+      allow get: if isOwner(uid) && app in ['expense-hq', 'job-hunt-hq'];
+      allow create: if isOwner(uid) && validSnapshot(app)
+        && request.resource.data.revision == 1;
+      allow update: if isOwner(uid) && validSnapshot(app)
+        && request.resource.data.revision == resource.data.revision + 1;
+      allow list, delete: if false;
+    }
+  }
+}

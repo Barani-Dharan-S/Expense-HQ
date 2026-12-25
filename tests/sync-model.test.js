@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {serialize,parseConfig,decideRemote,assertRevision,decodeRemote} from "../src/sync-model.js";
+const a={revision:1,payload:'{"rows":[1]}'},b={revision:2,payload:'{"rows":[2]}'};
+test("new phone demo loads existing cloud",()=>assert.equal(decideRemote({local:"demo",localDemo:true,remote:a}),"adopt"));
+test("new device real divergent data requires a choice",()=>assert.equal(decideRemote({local:"local",localDemo:false,remote:a}),"conflict"));
+test("clean client receives account updates",()=>assert.equal(decideRemote({local:a.payload,known:a,remote:b}),"adopt"));
+test("dirty client does not overwrite remote",()=>assert.equal(decideRemote({local:"local edit",known:a,remote:b}),"conflict"));
+test("unsaved changes after reload can proceed only if cloud revision is unchanged",()=>{assert.equal(decideRemote({local:"local edit",marker:a,remote:a}),"stay");assert.equal(decideRemote({local:"local edit",marker:a,remote:b}),"conflict")});
+test("first real device can initialize missing cloud; deletion of known cloud is a conflict",()=>{assert.equal(decideRemote({local:"local",remote:null}),"stay");assert.equal(decideRemote({local:a.payload,known:a,remote:null}),"conflict")});
+test("revision comparison rejects stale writes",()=>{assert.doesNotThrow(()=>assertRevision(a,a));assert.throws(()=>assertRevision(b,a),/Another device/);assert.throws(()=>assertRevision(a,null),/Another device/)});
+test("config accepts only expected Firebase project auth domain and excludes unnecessary secret fields",()=>{const config=parseConfig({apiKey:"mock",authDomain:"project.firebaseapp.com",projectId:"project",appId:"mock",clientSecret:"never"});assert.equal(config.clientSecret,undefined);assert.throws(()=>parseConfig({...config,authDomain:"fake.example.com"}))});
+test("oversize and demo snapshots are rejected without discarding data",()=>{assert.throws(()=>serialize({s:"x".repeat(850001)}),/exceeds/);assert.throws(()=>decodeRemote({exists:()=>true,data:()=>({revision:1,payload:'{"demo":true}'})},x=>x),/demo/)});
