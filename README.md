@@ -46,7 +46,7 @@ Click **Refresh Gmail**, paste your OAuth client ID, choose your banking mailbox
 
 - Existing exact Gmail message IDs are skipped. Similar amounts/dates/recipients and same reference/account are flagged, not auto-merged. Check duplicates within a review batch too.
 - Use **Select all** or **Deselect all** to change the selection of the currently loaded candidates, then individually review any uncertain or duplicate alerts before applying. Review each proposed expense, refund, incoming credit and transfer. Confirm the amount, merchant and date. Credit card bill payments should generally be marked Transfer if purchases are already counted, to avoid double counting.
-- The first successful Gmail import replaces fictional demo records; approved data, notes and settings remain local in the browser. No raw email bodies or access tokens are saved permanently, and there are no automatic background email reads.
+- The first successful Gmail import replaces fictional demo records; approved data, notes and settings are saved in the browser and synced to private Firebase if enabled. No raw email bodies or access tokens are saved permanently, and there are no automatic background email reads.
 - Use **Disconnect** to discard the access token in memory. Revoke access in Google's account settings if desired.
 
 The scanner paces full-message reads below Gmail’s 6,000 quota units/minute/user and handles rate-limit responses with bounded backoff. Full message reads currently cost 60 units each. If Google limits the request, progress shows a pause and the scanner retries safely without asking for a new client ID. An exhausted retry offers a repeat of the same page while preserving prior candidates. A genuine permission denial includes Google’s error reason instead of being mislabeled as quota. See [Gmail quotas](https://developers.google.com/workspace/gmail/api/guides/quotas) and [error handling](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
@@ -62,11 +62,11 @@ date,payee,amount_inr,type,category,account,method,note,reference
 2026-01-01,Example Store,125.50,Expense,Shopping,Example card,Credit card,Sample only,
 ```
 
-Export CSV for the selected period or download the full private JSON backup. Backups can be imported on another browser. GitHub Pages may be publicly accessible; the deployed code contains fictional examples, while imported records are local to your device. Do not put bank data in the repo. A backend is needed for unattended synchronization or a shared database across devices.
+Export CSV for the selected period or download the full private JSON backup. Backups can be imported on another browser. GitHub Pages may be publicly accessible; the deployed code contains fictional examples, while imported records are stored on your device and optionally synced to your private Firebase database. Do not put bank data in the repo. Gmail refresh remains on demand.
 
 ## Category budgets
 
-Click **Set category budgets** to enter monthly limits for food, groceries, shopping, transport or any other category. Leave a field blank or zero to remove its limit. The budget panel always uses current calendar-month gross spending, even when the transaction report is set to a week or other dates. Click a category card to see current-month expenses in that category. Limits recur monthly and are saved in browser storage and JSON backups. The overall monthly limit is separate; the app warns when the sum of category limits exceeds it.
+Click **Set category budgets** to enter monthly limits for food, groceries, shopping, transport or any other category. Leave a field blank or zero to remove its limit. The budget panel always uses current calendar-month gross spending, even when the transaction report is set to a week or other dates. Click a category card to see current-month expenses in that category. Limits recur monthly and are saved in browser storage, JSON backups and private cloud snapshots if enabled. The overall monthly limit is separate; the app warns when the sum of category limits exceeds it.
 
 ## Calculation rules
 
