@@ -74,3 +74,30 @@ test("repair re-reads source IDs directly without mailbox listing and rejects a 
  assert.equal(r.candidates[0].payee,"EXAMPLE MULTIPLEX");assert.equal(urls.length,2);assert.ok(urls[1].endsWith("/messages/r1"));assert.deepEqual(r.readIds,["r1"]);
  await assert.rejects(()=>readExpenseEmails("mock",()=>{},fake,{repairSourceIds:["r1"],expectedAccount:"wrong@example.com",useLimiter:false}),/mailbox changed/);
 });
+
+import {directionOf,reconciliation} from "../src/finance.js";
+import {CREDIT_QUERY} from "../src/gmail.js";
+test("HDFC separate-date and sender credit email parses successfully credited amount and actual date",()=>{
+ const c=parseBankAlert(m("credit-format","Credit alert","Dear Customer,\nGreetings from HDFC Bank!\nWe're writing to inform you that Rs.1000.00 has been successfully credited to your HDFC Bank account ending in 0000.\nTransaction Details:\na. Date: 23-11-26\nb. Sender: SAMPLE REMITTER (VPA: ************00-1@bank)\nc. UPI Reference No.: 123456789012\nNeed Help?\nIndia (Toll-Free): 1800 000 0000\nThank you for banking with HDFC Bank."));
+ assert.ok(c);assert.equal(c.type,"Income");assert.equal(c.direction,"Credit");assert.equal(c.amountPaise,100000);assert.equal(c.date,"2026-11-23");assert.equal(c.payee,"SAMPLE REMITTER");assert.equal(c.reference,"123456789012");assert.match(c.account,/0000$/);assert.equal(c.method,"UPI");
+});
+test("credit query only returns genuinely parsed credits including refunds, not outgoing alerts",async()=>{
+ const fake=async url=>{const u=new URL(url);if(u.pathname.endsWith("/profile"))return{ok:true,json:async()=>({emailAddress:"demo@example.com"})};if(u.pathname.endsWith("/messages")){
+ assert.equal(u.searchParams.get("q"),CREDIT_QUERY);
+ return{ok:true,json:async()=>({messages:[{id:"credit"},{id:"debit"},{id:"refund"}]})};}
+ return{ok:true,json:async()=>u.pathname.endsWith("/credit")?m("credit","Credit alert","Rs.200.00 has been successfully credited to HDFC Bank account ending in 0000. Transaction Details: a. Date: 25-12-26 b. Sender: SAMPLE PERSON (VPA: masked@bank) c. UPI Reference No.: 123456789012"):u.pathname.endsWith("/refund")?m("refund","UPI refund alert","INR 50 credited to HDFC Bank account from EXAMPLE STORE on 24-Dec-2026 as refund."):m("debit","Transaction alert","Rs.100 debited from HDFC Bank account to EXAMPLE CAFE on 24-Dec-2026.")}};
+ const r=await readExpenseEmails("mock",()=>{},fake,{creditsOnly:true,useLimiter:false});assert.deepEqual(r.candidates.map(x=>x.sourceId).sort(),["credit","refund"]);assert.equal(r.unmatched,1)
+});
+test("reconciliation distinguishes gross expense, refund, income, transfer directions and unknown old transfers",()=>{
+ const rows=[{type:"Expense",amountPaise:100000},{type:"Refund",amountPaise:15000},{type:"Income",amountPaise:200000},{type:"Transfer",direction:"Debit",amountPaise:40000},{type:"Transfer",direction:"Credit",amountPaise:10000},{type:"Transfer",amountPaise:8000},{type:"Income",amountPaise:900000,archived:true}];
+ const r=reconciliation(rows);assert.equal(r.expenseDebits,100000);assert.equal(r.debits,140000);assert.equal(r.credits,225000);assert.equal(r.netMovement,85000);assert.equal(r.netSpend,85000);assert.equal(r.netAfterCredits,115000);assert.equal(r.unknownTransfers,8000);assert.equal(r.creditCount,3);assert.equal(r.debitCount,2);assert.equal(r.unknownCount,1);
+ assert.equal(stats(rows).gross,r.expenseDebits);assert.equal(stats(rows).net,r.netSpend);
+ assert.equal(directionOf({type:"Expense",direction:"Credit"}),"Debit");assert.equal(directionOf({type:"Transfer"}),"Unknown");assert.equal(directionOf({type:"Refund"}),"Credit");
+});
+test("older backups infer expense/refund/credit directions without guessing transfers; CSV preserves explicit transfer direction",()=>{
+ const old=normalizeData(DEMO);assert.equal(old.rows.find(r=>r.type==="Expense").direction,"Debit");assert.equal(old.rows.find(r=>r.type==="Income").direction,"Credit");
+ const row={...old.rows.find(x=>x.type==="Transfer"),direction:undefined};
+ assert.equal(normalizeData({rows:[row]}).rows[0].direction,"Unknown");
+ const imported=parseCSV("date,payee,amount_inr,type,direction,category\n2026-12-24,Example repayment,10,Transfer,Credit,Uncategorized");
+ assert.equal(imported[0].direction,"Credit");assert.ok(csv(imported).split('\n')[0].includes(',direction,'));assert.equal(filterRows(imported,{direction:"Credit"}).length,1);assert.equal(filterRows(imported,{direction:"Debit"}).length,0);
+});

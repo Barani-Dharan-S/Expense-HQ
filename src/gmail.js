@@ -1,7 +1,8 @@
-import {toPaise,suggestCategory,normalizeTxn,today} from "./finance.js";
+import {toPaise,suggestCategory,normalizeTxn,today,directionOf} from "./finance.js";
 export const GMAIL_SCOPE="https://www.googleapis.com/auth/gmail.readonly";
+export const CREDIT_QUERY='newer_than:90d -in:spam -in:trash -subject:OTP -subject:"one time password" -subject:statement -subject:"payment due" {subject:credited subject:credit subject:received subject:refund subject:deposit subject:NEFT subject:IMPS "is credited" "has been credited"}';
 const API="https://gmail.googleapis.com/gmail/v1/users/me";
-const Q='newer_than:90d -in:spam -in:trash -subject:OTP -subject:"one time password" -subject:statement -subject:"payment due" {subject:transaction subject:debited subject:credited subject:"spent" subject:"UPI" subject:"refund" subject:"payment received"}';
+const Q='newer_than:90d -in:spam -in:trash -subject:OTP -subject:"one time password" -subject:statement -subject:"payment due" {subject:transaction subject:debited subject:credited subject:"spent" subject:"UPI" subject:"refund" subject:"payment received" subject:credit subject:received subject:deposit subject:NEFT subject:IMPS}';
 const clean=s=>String(s??"").replace(/[\u034f\u200b\u2060]/g,"").replace(/\s+/g," ").trim();
 function header(m,name){return m.payload?.headers?.find(h=>h.name.toLowerCase()===name.toLowerCase())?.value||""}
 function decode(s){try{return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0)))}catch{return""}}
@@ -10,25 +11,28 @@ function textBody(m){
  const h=html.join("\n").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi," ").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi," ").replace(/<br\s*\/?>|<\/(?:p|div|tr|td|li|h[1-6])>/gi,"\n").replace(/<[^>]*>/g," ").replace(/&nbsp;|&#160;/g," ").replace(/&amp;/g,"&").replace(/&#8377;|&#x20b9;/gi,"₹");
  return (plain.join("\n")||h||m.snippet||"").slice(0,14000).replace(/[\u034f\u200b\u2060]/g,"");
 }
-const footer=/\b(?:if\s+(?:you\s+(?:have\s+not|haven['’]?t|did\s+not|do\s+not|don['’]?t|notice)|this\s+(?:transaction|payment)\s+(?:was\s+not|is\s+not))|if\s+not\s+done\s+by\s+you|not\s+you[?]|to\s+report\s+(?:a|this|an|unauthori[sz]ed)|report\s+(?:an?\s+)?unauthori[sz]ed|for\s+(?:any\s+)?(?:queries|assistance|help|support)|contact\s+(?:us|customer\s+care)|when\s+in\s+india|when\s+abroad|toll[ -]?free|block\s+upi|we['’]re\s+here\s+to\s+support)\b/i;
+const footer=/\b(?:if\s+(?:you\s+(?:have\s+not|haven['’]?t|did\s+not|do\s+not|don['’]?t|notice)|this\s+(?:transaction|payment)\s+(?:was\s+not|is\s+not))|if\s+not\s+done\s+by\s+you|not\s+you[?]|to\s+report\s+(?:a|this|an|unauthori[sz]ed)|report\s+(?:an?\s+)?unauthori[sz]ed|for\s+(?:any\s+)?(?:queries|assistance|help|support)|contact\s+(?:us|customer\s+care)|need\s+help|thank\s+you\s+for\s+banking|when\s+in\s+india|when\s+abroad|toll[ -]?free|block\s+upi|we['’]re\s+here\s+to\s+support)\b/i;
 function transactionText(body){const i=body.search(footer);return clean(i>=0?body.slice(0,i):body)}
 export function invalidPayee(value){const p=clean(value);return !p||p.length<2||/^unknown recipient|^not identified|^[:;.,]|^\d+$|^(?:us|bank|a|b|c|the bank)(?:[ .:]*)$/i.test(p)||footer.test(p)||/\b(?:customer support|customer care|support you|click here|helpline|call us|SMS ['’"]?BLOCK|report it)\b/i.test(p)}
-function dateFrom(m,t){let match=t.match(/\bon\s+(\d{4}-\d{2}-\d{2})\b/i);if(match)return match[1];match=t.match(/\bon\s+(\d{1,2})[-/](\d{1,2})[-/](\d{2}|\d{4})\b/i);if(match){const y=match[3].length===2?"20"+match[3]:match[3];return y+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0")}match=t.match(/\bon\s+(\d{1,2})[- ]([A-Za-z]{3})[- ,]+(\d{2}|\d{4})\b/i);if(match){const i=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(match[2].toLowerCase());if(i>=0)return (match[3].length===2?"20"+match[3]:match[3])+"-"+String(i+1).padStart(2,"0")+"-"+match[1].padStart(2,"0")}const date=new Date(Number(m.internalDate));return Number.isNaN(date.getTime())?today():date.toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"})}
+function dateFrom(m,t){let match=t.match(/\b(?:on\s+|date\s*[:=-]\s*)(\d{4}-\d{2}-\d{2})\b/i);if(match)return match[1];match=t.match(/\b(?:on\s+|date\s*[:=-]\s*)(\d{1,2})[-/](\d{1,2})[-/](\d{2}|\d{4})\b/i);if(match){const y=match[3].length===2?"20"+match[3]:match[3];return y+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0")}match=t.match(/\b(?:on\s+|date\s*[:=-]\s*)(\d{1,2})[- ]([A-Za-z]{3})[- ,]+(\d{2}|\d{4})\b/i);if(match){const i=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(match[2].toLowerCase());if(i>=0)return (match[3].length===2?"20"+match[3]:match[3])+"-"+String(i+1).padStart(2,"0")+"-"+match[1].padStart(2,"0")}const date=new Date(Number(m.internalDate));return Number.isNaN(date.getTime())?today():date.toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"})}
 function bankName(from,t){const s=from+" "+t.slice(0,250);return [/HDFC/i,/ICICI/i,/AXIS/i,/SBI|State Bank/i,/KOTAK/i,/IDFC/i,/YES BANK/i,/Federal Bank/i].map((re,i)=>re.test(s)?["HDFC Bank","ICICI Bank","Axis Bank","SBI","Kotak Bank","IDFC Bank","YES Bank","Federal Bank"][i]:null).find(Boolean)||"Bank alert"}
 const amountPattern="(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)";
 const act="(?:debited|spent|paid|credited|received|refunded|sent|deducted|withdrawn|purchased|charged)";
-const takeAmount=new RegExp(amountPattern+"\\s*(?:has been\\s+|was\\s+|is\\s+|were\\s+)?("+act+")","gi");
+const takeAmount=new RegExp(amountPattern+"\\s*(?:(?:has|have)\\s+been\\s+|was\\s+|is\\s+|were\\s+)?(?:successfully\\s+)?("+act+")","gi");
 const takeReversed=new RegExp("("+act+")\\s*(?:with|by|for|of|an amount of)?\\s*"+amountPattern,"gi");
 function parseAmountAndType(t){
  const found=[];for(const m of t.matchAll(takeAmount))found.push({amount:toPaise(m[1]),verb:m[2]});for(const m of t.matchAll(takeReversed))found.push({amount:toPaise(m[2]),verb:m[1]});let candidates=found.filter(x=>x.amount);
  if(!candidates.length)return null;const distinct=[...new Set(candidates.map(x=>x.amount))];if(distinct.length!==1)return null;
  const words=candidates.map(x=>x.verb.toLowerCase()).join(" ");let type;
+ const hasDebit=/\b(?:debited|spent|paid|sent|deducted|withdrawn|purchased|charged)\b/.test(words),hasCredit=/\b(?:credited|received|refunded)\b/.test(words);
+ if(hasDebit===hasCredit)return null;
+ const direction=hasCredit?"Credit":"Debit";
  if(/\b(?:credit card|card)\b.{0,60}\b(?:bill payment|payment received|payment credited|payment of)\b|\b(?:payment received|paid)\b.{0,70}\bcredit card\b/i.test(t))type="Transfer";
  else if(/refund(?:ed)?\b|reversal|reversed/i.test(t)&&/credited|refunded|received/.test(words))type="Refund";
  else if(/credited|received|refunded/.test(words)&&!/debited|spent|withdrawn|sent|charged/.test(words))type="Income";
  else if(/debited|spent|paid|sent|deducted|withdrawn|purchased|charged/.test(words)&&!/credited|refunded/.test(words))type="Expense";
  else return null;
- return{amountPaise:distinct[0],type}
+ return{amountPaise:distinct[0],type,direction}
 }
 const unknownPayee="Unknown recipient — review";
 function safePayee(value){
@@ -41,10 +45,16 @@ function payeeFrom(t,type){
  // Match explicit recipient fields first, then a recipient within the transaction details.
  // A generic "to" or "at" outside a transaction is never a merchant.
  const outbound=type!=="Income"&&type!=="Refund";
+ // HDFC incoming alert: separate Sender: NAME (VPA: masked-handle) field.
+ if(!outbound){
+  const sender=t.match(/\b(?:sender|remitter)(?:\s+name)?\s*[:=-]\s*(.{2,120}?)(?=\s*\(\s*VPA\s*:|\s+[a-z]\.\s*(?:UPI|transaction|reference|date)|\s+(?:UPI\s+reference|transaction\s+reference|reference\s+no|need\s+help)|$)/i);
+  if(sender){const name=safePayee(sender[1]);if(name)return name}
+ }
+
  // HDFC UPI: "towards VPA <masked-handle> (MERCHANT NAME) on DD-MM-YY".
  // The parenthesized descriptor, not the masked UPI handle or alert footer, is the payee.
- if(outbound){
-  const hdfc=t.match(/\b(?:towards|to)\s+(?:the\s+)?VPA\s*[:=-]?\s*([^\s(]+)(?:\s*\(([^)\r\n]{2,120})\))?/i);
+ if(outbound||type==="Income"||type==="Refund"){
+  const hdfc=t.match(outbound?/\b(?:towards|to)\s+(?:the\s+)?VPA\s*[:=-]?\s*([^\s(]+)(?:\s*\(([^)\r\n]{2,120})\))?/i:/\b(?:from|by)\s+(?:the\s+)?VPA\s*[:=-]?\s*([^\s(]+)(?:\s*\(([^)\r\n]{2,120})\))?/i);
   if(hdfc){const name=safePayee(hdfc[2]);if(name)return name;const handle=safePayee(hdfc[1]);if(handle)return handle}
  }
 
@@ -71,7 +81,7 @@ export function parseBankAlert(m,account=""){
  const body=transactionText(textBody(m)),t=clean(subject+" "+body);if(!/\b(?:bank|card|UPI|a\/c|account)\b/i.test(t))return null;
  const a=parseAmountAndType(t);if(!a)return null;const bank=bankName(from,t),masked=maskAccount(t,bank),type=a.type;const method=/\bupi\b/i.test(t)?"UPI":/credit card/i.test(t)?"Credit card":/debit card/i.test(t)?"Debit card":"Bank";
  const payee=type==="Transfer"?"Credit card repayment — review":payeeFrom(body||t,type);const ref=t.match(/(?:UPI\s*(?:transaction\s*)?(?:reference|ref)\b(?:\s*(?:number|no\.?))?|UTR\b|transaction\s*id\b|reference\s*(?:number|no\.?))\s*[:#-]?\s*([A-Za-z0-9]{6,40})\b/i)?.[1]||"";
- return {id:"gmail-"+m.id,sourceId:m.id,date:dateFrom(m,body||t),payee,amountPaise:a.amountPaise,type,category:type==="Expense"||type==="Refund"?suggestCategory(payee):"Uncategorized",account:masked,method,note:"Confirm amount, date, recipient and direction against the alert.",reference:ref,source:"https://mail.google.com/mail/u/?authuser="+encodeURIComponent(account)+"#all/"+encodeURIComponent(m.id),evidence:"Gmail reviewed",archived:false,confidence:payee.startsWith("Unknown")?"Review":"Proposed"};
+ return {id:"gmail-"+m.id,sourceId:m.id,date:dateFrom(m,body||t),payee,amountPaise:a.amountPaise,type,direction:a.direction,category:type==="Expense"||type==="Refund"?suggestCategory(payee):"Uncategorized",account:masked,method,note:"Confirm amount, date, recipient and direction against the alert.",reference:ref,source:"https://mail.google.com/mail/u/?authuser="+encodeURIComponent(account)+"#all/"+encodeURIComponent(m.id),evidence:"Gmail reviewed",archived:false,confidence:payee.startsWith("Unknown")?"Review":"Proposed"};
 }
 export const GMAIL_PAGE_SIZE=50;
 const QUOTA_BUDGET=4200;
@@ -90,7 +100,7 @@ export function createQuotaLimiter({now=Date.now,wait=waitFor,budget=QUOTA_BUDGE
 function retryAfterMs(res,now){let val;try{val=res.headers?.get("Retry-After")}catch{}if(!val)return 0;const n=Number(val);return Number.isFinite(n)?Math.max(0,n*1000):Math.max(0,Date.parse(val)-now())||0}
 export function gmailErrorInfo(status,payload){const e=payload?.error||{};const reasons=[...(e.errors||[]).map(x=>x.reason),...(e.details||[]).map(x=>x.reason)].filter(Boolean);const joined=reasons.join(" ");const detail=(e.details||[]).find(x=>x.metadata?.window_start_time);const message=String(e.message||"Gmail request failed").slice(0,300);return {status,reasons,message,rate:status===429||status===403&&/rate.?limit.?exceeded/i.test(joined),daily:/daily.?limit/i.test(joined),windowStart:Number(detail?.metadata?.window_start_time)||0}}
 export async function readExpenseEmails(token,onProgress=()=>{},fetcher=fetch,options={}){
- const {pageToken="",expectedAccount="",knownSourceIds=[],repairSourceIds=null,signal,onWait=()=>{},now=Date.now,wait=waitFor,useLimiter=true}=options;
+ const {pageToken="",expectedAccount="",knownSourceIds=[],repairSourceIds=null,creditsOnly=false,signal,onWait=()=>{},now=Date.now,wait=waitFor,useLimiter=true}=options;
  let reserve=async()=>{};
  async function get(path,params={},cost=1){
  const u=new URL(API+path);for(const [k,v]of Object.entries(params))if(v)u.searchParams.set(k,v);
@@ -112,14 +122,14 @@ export async function readExpenseEmails(token,onProgress=()=>{},fetcher=fetch,op
  const profile=await get("/profile");
  if(expectedAccount&&expectedAccount!==profile.emailAddress)throw Error("The mailbox changed. Start a new refresh rather than using an older-page cursor.");
  if(useLimiter){const key=profile.emailAddress||"current-mailbox";if(!limiters.has(key))limiters.set(key,createQuotaLimiter());reserve=limiters.get(key)}
- const page=Array.isArray(repairSourceIds)?{messages:repairSourceIds.slice(0,GMAIL_PAGE_SIZE).map(id=>({id}))}:await get("/messages",{q:Q,maxResults:GMAIL_PAGE_SIZE,pageToken},5);
+ const page=Array.isArray(repairSourceIds)?{messages:repairSourceIds.slice(0,GMAIL_PAGE_SIZE).map(id=>({id}))}:await get("/messages",{q:creditsOnly?CREDIT_QUERY:Q,maxResults:GMAIL_PAGE_SIZE,pageToken},5);
  const ids=[...new Set((page.messages||[]).map(x=>x.id))].slice(0,GMAIL_PAGE_SIZE),known=new Set(knownSourceIds);const pending=ids.filter(id=>!known.has(id));
  let results=[],readIds=[],failures=0,unmatched=0,done=0,issue="";
  for(let i=0;i<pending.length;i+=4){
  if(signal?.aborted)throw abortError();
  const batch=await Promise.allSettled(pending.slice(i,i+4).map(id=>get("/messages/"+encodeURIComponent(id),{format:"full"},60)));
  for(const [j,r] of batch.entries()){
- if(r.status==="fulfilled"){readIds.push(pending[i+j]);const candidate=parseBankAlert(r.value,profile.emailAddress);if(candidate)results.push(candidate);else unmatched++;done++}
+ if(r.status==="fulfilled"){readIds.push(pending[i+j]);const candidate=parseBankAlert(r.value,profile.emailAddress);if(candidate&&(!creditsOnly||directionOf(candidate)==="Credit"))results.push(candidate);else unmatched++;done++}
  else{if(signal?.aborted)throw abortError();if(r.reason?.status===401)throw r.reason;if(r.reason?.quota||r.reason?.status===403){issue=r.reason.message}else failures++}
  }
  onProgress(done+failures,pending.length);
